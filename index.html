@@ -899,6 +899,24 @@
   }
 
   /* ---------- render: week ---------- */
+  /* Day-move: bound directly on each button (not only via the delegated
+     document handler) so a click delivered straight to the button always
+     moves the task, and ids are matched loosely so older saved state with
+     string ids still moves. */
+  function moveTaskDay(id, dir){
+    var t = null;
+    for(var i = 0; i < tasks.length; i++){
+      if(String(tasks[i].id) === String(id)){ t = tasks[i]; break; }
+    }
+    if(!t) return;
+    t.due = addDaysIso(t.due || todayIso, dir);
+    renderAll();
+  }
+  function onMoveDayClick(e){
+    if(e && e.stopPropagation) e.stopPropagation();
+    var parts = this.getAttribute("data-moveday").split("|");
+    moveTaskDay(parts[0], Number(parts[1]));
+  }
   function renderWeek(){
     var ws = parseIso(weekIsos[0]), we = parseIso(weekIsos[6]);
     $("weekRange").textContent = "Monday " + ws.getDate() + " " + monthsShort[ws.getMonth()] + " – Sunday " + we.getDate() + " " + monthsShort[we.getMonth()] + ". Use the arrows to move a task to another day.";
@@ -909,7 +927,8 @@
     $("weekFill").style.width = wkPct + "%";
     $("weekBar").setAttribute("aria-valuenow", wkPct);
 
-    $("weekGrid").innerHTML = weekIsos.map(function(isoStr, i){
+    var weekGridEl = $("weekGrid");
+    weekGridEl.innerHTML = weekIsos.map(function(isoStr, i){
       var d = addDays(weekStart, i);
       var dayTasks = tasks.filter(function(t){ return t.due === isoStr; })
         .sort(function(a,b){ return (a.done?1:0)-(b.done?1:0); });
@@ -921,6 +940,8 @@
       return '<div class="day-card' + (isoStr === todayIso ? " is-today" : "") + '"><h3><span>' + daysShort[d.getDay()] + ' <span class="dn">' + d.getDate() + '</span></span>'
         + (isoStr === todayIso ? '<span class="today-tag">Today</span>' : "") + '</h3><ul>' + items + '</ul></div>';
     }).join("");
+    var mvBtns = weekGridEl.querySelectorAll("[data-moveday]");
+    for(var mb = 0; mb < mvBtns.length; mb++) mvBtns[mb].addEventListener("click", onMoveDayClick);
   }
 
   /* ---------- render: matrix ---------- */
@@ -1121,9 +1142,7 @@
     var mv = e.target.closest("[data-moveday]");
     if(mv){
       var parts = mv.getAttribute("data-moveday").split("|");
-      var t4 = findTask(Number(parts[0]));
-      if(t4 && t4.due) t4.due = addDaysIso(t4.due, Number(parts[1]));
-      renderAll();
+      moveTaskDay(parts[0], Number(parts[1]));
       return;
     }
     var kd = e.target.closest("[data-kdir]");
