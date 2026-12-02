@@ -219,6 +219,9 @@
   .mtask.is-done .t{text-decoration:line-through;color:var(--ink-3)}
   .mtask .s{font-size:12px;color:var(--ink-2);margin:2px 0 0}
   .mtask .s.overdue{color:var(--red);font-weight:700}
+  .mtask.slot{border-style:dashed;align-items:center;background:transparent}
+  .mtask.slot .s{margin:0;color:var(--ink-3);font-size:13px}
+  .top3-msg{font-size:13px;font-weight:600;color:var(--coral-dark);background:var(--coral-soft);border-radius:9px;padding:8px 11px;margin:10px 0 0}
 
   /* Weekly view */
   .week-summary{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
@@ -303,7 +306,8 @@
   .sheet h3{font-size:14px;margin:16px 0 6px;color:#22302A;border-bottom:2px solid #159A8C;padding-bottom:3px}
   .sheet ul{list-style:none;margin:0;padding:0}
   .sheet li{font-size:13.5px;padding:4px 0 4px 24px;position:relative;border-bottom:1px dotted #ccc}
-  .sheet li::before{content:"";position:absolute;left:0;top:6px;width:13px;height:13px;border:1.5px solid #888;border-radius:3px}
+  .sheet li .sheet-check{position:absolute;left:0;top:5px;width:15px;height:15px;margin:0;cursor:pointer;accent-color:#159A8C}
+  .sheet li label{cursor:pointer}
   .sheet li.done{color:#888;text-decoration:line-through}
   .sheet .none{font-size:13px;color:#999;padding:3px 0}
   .sheet .notes-lines{margin-top:8px}
@@ -485,6 +489,7 @@
         <h3><span class="dot"></span>Top 3</h3>
         <ul id="top3List"></ul>
         <p class="none" id="top3None" style="display:none">Pin up to 3 tasks with the star in your task list.</p>
+        <p class="top3-msg" id="top3Msg" role="status" style="display:none"></p>
       </div>
       <div class="mini" id="dueTodayBox">
         <h3><span class="dot"></span>Due today</h3>
@@ -708,6 +713,7 @@
   var filter = "all";
   var priority = "Medium";
   var editingId = null;
+  var top3Msg = "";
 
   /* ---------- header ---------- */
   $("dateLine").textContent = days[now.getDay()] + " · " + now.getDate() + " " + months[now.getMonth()] + " " + now.getFullYear();
@@ -863,19 +869,19 @@
   }
   function renderToday(){
     var priRank = { High: 0, Medium: 1, Low: 2 };
-    var pinned = tasks.filter(function(t){ return t.top && !t.done; });
-    var top3 = pinned.slice(0,3);
-    if(top3.length < 3){
-      var rest = tasks.filter(function(t){
-        return !t.done && !t.top && t.due && diffDays(t.due) <= 0;
-      }).sort(function(a,b){ return priRank[a.pri]-priRank[b.pri] || diffDays(a.due)-diffDays(b.due); });
-      top3 = top3.concat(rest.slice(0, 3 - top3.length));
-    }
-    $("top3List").innerHTML = top3.map(function(t){
+    var top3 = tasks.filter(function(t){ return t.top && !t.done; }).slice(0,3);
+    var top3Html = top3.map(function(t){
       var d = dueInfo(t);
       return miniTask(t, '<p class="s' + (d && d.overdue ? " overdue" : "") + '">' + esc(metaLine(t)) + '</p>');
     }).join("");
-    $("top3None").style.display = top3.length ? "none" : "block";
+    for(var s = top3.length; s < 3; s++){
+      top3Html += '<li class="mtask slot"><p class="s">☆ Star a task in your list to pin it here.</p></li>';
+    }
+    $("top3List").innerHTML = top3Html;
+    $("top3None").style.display = "none";
+    var msgEl = $("top3Msg");
+    if(top3Msg){ msgEl.textContent = top3Msg; msgEl.style.display = "block"; }
+    else { msgEl.textContent = ""; msgEl.style.display = "none"; }
 
     var dueToday = tasks.filter(function(t){ return t.due === todayIso; })
       .sort(function(a,b){ return (a.done?1:0)-(b.done?1:0) || priRank[a.pri]-priRank[b.pri]; });
@@ -1084,14 +1090,15 @@
     if(pin){
       var t2 = findTask(Number(pin.getAttribute("data-pin")));
       if(t2){
-        if(t2.top){ t2.top = false; }
+        if(t2.top){ t2.top = false; top3Msg = ""; }
         else {
-          var pinnedCount = tasks.filter(function(x){ return x.top; }).length;
+          var pinnedCount = tasks.filter(function(x){ return x.top && !x.done; }).length;
           if(pinnedCount >= 3){
-            var oldest = tasks.filter(function(x){ return x.top; })[0];
-            if(oldest) oldest.top = false;
+            top3Msg = "Top 3 is full — unpin one of the pinned tasks first, then star this one.";
+          } else {
+            t2.top = true;
+            top3Msg = "";
           }
-          t2.top = true;
         }
       }
       renderAll();
@@ -1154,6 +1161,17 @@
     if(q){
       var t = findTask(Number(q.getAttribute("data-quad")));
       if(t) t.quad = q.value;
+      renderAll();
+      return;
+    }
+    var sc = e.target.closest("[data-sheet]");
+    if(sc){
+      var st = findTask(Number(sc.getAttribute("data-sheet")));
+      if(st){
+        setStatus(st, sc.checked ? "done" : "todo");
+        var li = sc.closest("li");
+        if(li) li.className = st.done ? "done" : "";
+      }
       renderAll();
     }
   });
@@ -1262,21 +1280,24 @@
     var ws = parseIso(weekIsos[0]), we = parseIso(weekIsos[6]);
     var html = "<h2>My week at a glance</h2>"
       + '<p class="wk">Week of Monday ' + ws.getDate() + " " + months[ws.getMonth()] + " – Sunday " + we.getDate() + " " + months[we.getMonth()] + " " + we.getFullYear() + "</p>";
+    function sheetItem(t, suffix){
+      return '<li class="' + (t.done ? "done" : "") + '"><label><input type="checkbox" class="sheet-check" data-sheet="' + t.id + '"' + (t.done ? " checked" : "") + ' aria-label="Mark as done: ' + esc(t.title) + '">' + esc(t.title) + suffix + "</label></li>";
+    }
     var top = tasks.filter(function(t){ return t.top && !t.done; }).slice(0,3);
     if(top.length){
-      html += "<h3>Top priorities</h3><ul>" + top.map(function(t){ return "<li>" + esc(t.title) + "</li>"; }).join("") + "</ul>";
+      html += "<h3>Top priorities</h3><ul>" + top.map(function(t){ return sheetItem(t, ""); }).join("") + "</ul>";
     }
     weekIsos.forEach(function(isoStr, i){
       var d = addDays(weekStart, i);
       var dayTasks = tasks.filter(function(t){ return t.due === isoStr; });
       html += "<h3>" + days[d.getDay()] + " " + d.getDate() + " " + monthsShort[d.getMonth()] + (isoStr === todayIso ? " (today)" : "") + "</h3>";
       html += dayTasks.length
-        ? "<ul>" + dayTasks.map(function(t){ return '<li class="' + (t.done ? "done" : "") + '">' + esc(t.title) + " — " + esc(t.cat) + ", " + esc(t.pri) + "</li>"; }).join("") + "</ul>"
+        ? "<ul>" + dayTasks.map(function(t){ return sheetItem(t, " — " + esc(t.cat) + ", " + esc(t.pri)); }).join("") + "</ul>"
         : '<p class="none">Nothing due.</p>';
     });
     var noDate = tasks.filter(function(t){ return !t.due && !t.done; });
     if(noDate.length){
-      html += "<h3>Any time</h3><ul>" + noDate.map(function(t){ return "<li>" + esc(t.title) + " — " + esc(t.cat) + ", " + esc(t.pri) + "</li>"; }).join("") + "</ul>";
+      html += "<h3>Any time</h3><ul>" + noDate.map(function(t){ return sheetItem(t, " — " + esc(t.cat) + ", " + esc(t.pri)); }).join("") + "</ul>";
     }
     html += '<h3>Notes</h3><div class="notes-lines"><div></div><div></div><div></div></div>';
     $("sheetEl").innerHTML = html;
